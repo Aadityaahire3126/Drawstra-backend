@@ -1,9 +1,16 @@
 require("dotenv").config();
-
+require("./models/Pod");
 const express = require("express");
 const cors = require("cors");
 const connectDB = require("./config/db");
 const { protect } = require("./middleware/authMiddleware");
+const employeeRoutes = require("./routes/employeeRoutes");
+const podRoutes = require("./routes/podRoutes");
+const brandRoutes = require("./routes/brandRoutes");
+const assignmentRoutes = require("./routes/assignmentRoutes");
+const workingRuleRoutes = require("./routes/workingRuleRoutes");
+const leaveRoutes = require("./routes/leaveRoutes");
+
 const app = express();
 
 app.use(cors());
@@ -12,6 +19,13 @@ app.use(express.json());
 const authRoutes = require("./routes/authRoutes");
 
 app.use("/api/auth", authRoutes);
+app.use("/api/employees", employeeRoutes);
+app.use("/api/pods", podRoutes);
+app.use("/api/brands", brandRoutes);
+app.use("/api/assignments", assignmentRoutes);
+app.use("/api/working-rules", workingRuleRoutes);
+app.use("/api/leaves", leaveRoutes);
+
 
 // Test route
 app.get("/", (req, res) => {

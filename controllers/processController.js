@@ -1,66 +1,61 @@
 
 const Process = require("../models/Process");
-const Brand = require("../models/Brand");
+const mongoose = require("mongoose");
 
-// Create Process
+// CREATE PROCESS
 const createProcess = async (req, res) => {
   try {
-    const { processId, name, description, brand } = req.body;
+    const { processId, name, description } = req.body;
 
-    if (!processId || !name || !brand) {
+    if (!processId || !name) {
       return res.status(400).json({
         success: false,
-        message: "Process ID, Name and Brand are required"
+        message: "Process ID and name are required."
       });
     }
 
-    // Check whether Brand exists and is active
-    const existingBrand = await Brand.findById(brand);
+    const normalizedProcessId = processId.trim().toUpperCase();
 
-    if (!existingBrand || !existingBrand.isActive) {
-      return res.status(404).json({
-        success: false,
-        message: "Active Brand not found"
-      });
-    }
-
-    // Check duplicate Process ID
     const duplicateProcess = await Process.findOne({
-      processId: processId.toUpperCase()
+      processId: normalizedProcessId
     });
 
     if (duplicateProcess) {
       return res.status(409).json({
         success: false,
-        message: "Process ID already exists"
+        message: "Process ID already exists."
       });
     }
 
     const process = await Process.create({
-      processId,
-      name,
-      description,
-      brand
+      processId: normalizedProcessId,
+      name: name.trim(),
+      description
     });
 
     return res.status(201).json({
       success: true,
-      message: "Process created successfully",
-      process
+      message: "Process created successfully.",
+      data: process
     });
 
   } catch (error) {
-    return res.status(500).json({
+    console.error("Create Process Error:", error);
+
+    return res.status(error.code === 11000 ? 409 : 500).json({
       success: false,
-      message: error.message
+      message: error.code === 11000
+        ? "Process ID already exists."
+        : error.message
     });
   }
 };
 
-// Get All Processes
+
+// GET ALL PROCESSES
 const getProcesses = async (req, res) => {
   try {
-    const { search, brand, isActive } = req.query;
+    const { search, isActive } = req.query;
 
     const filter = {};
 
@@ -71,20 +66,24 @@ const getProcesses = async (req, res) => {
       ];
     }
 
-    if (brand) filter.brand = brand;
-
     if (isActive !== undefined) {
+      if (!["true", "false"].includes(isActive)) {
+        return res.status(400).json({
+          success: false,
+          message: "isActive must be true or false."
+        });
+      }
+
       filter.isActive = isActive === "true";
     }
 
     const processes = await Process.find(filter)
-      .populate("brand", "brandId name")
       .sort({ createdAt: -1 });
 
     return res.status(200).json({
       success: true,
       count: processes.length,
-      processes
+      data: processes
     });
 
   } catch (error) {
@@ -95,111 +94,151 @@ const getProcesses = async (req, res) => {
   }
 };
 
-// Get Single Process
+
+// GET PROCESS BY ID
 const getProcessById = async (req, res) => {
   try {
-    const process = await Process.findById(req.params.id)
-      .populate("brand", "brandId name");
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid process ID."
+      });
+    }
+
+    const process = await Process.findById(id);
 
     if (!process) {
       return res.status(404).json({
         success: false,
-        message: "Process not found"
+        message: "Process not found."
       });
     }
 
     return res.status(200).json({
       success: true,
-      process
+      data: process
     });
 
   } catch (error) {
-    return res.status(400).json({
+    return res.status(500).json({
       success: false,
-      message: "Invalid Process ID"
+      message: error.message
     });
   }
 };
 
-// Update Process
+
+// UPDATE PROCESS
 const updateProcess = async (req, res) => {
   try {
-    const { name, description, brand, isActive } = req.body;
+    const { id } = req.params;
+    const { name, description, isActive } = req.body;
 
-    const updates = {};
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid process ID."
+      });
+    }
 
-    if (name !== undefined) updates.name = name;
-    if (description !== undefined) updates.description = description;
-    if (isActive !== undefined) updates.isActive = isActive;
+    const process = await Process.findById(id);
 
-    if (brand !== undefined) {
-      const existingBrand = await Brand.findById(brand);
+    if (!process) {
+      return res.status(404).json({
+        success: false,
+        message: "Process not found."
+      });
+    }
 
-      if (!existingBrand || !existingBrand.isActive) {
-        return res.status(404).json({
+    if (name !== undefined) {
+      if (typeof name !== "string" || !name.trim()) {
+        return res.status(400).json({
           success: false,
-          message: "Active Brand not found"
+          message: "Process name cannot be empty."
         });
       }
 
-      updates.brand = brand;
+      process.name = name.trim();
     }
 
-    const process = await Process.findByIdAndUpdate(
-      req.params.id,
-      updates,
-      { new: true, runValidators: true }
-    ).populate("brand", "brandId name");
-
-    if (!process) {
-      return res.status(404).json({
-        success: false,
-        message: "Process not found"
-      });
+    if (description !== undefined) {
+      process.description = description;
     }
+
+    if (isActive !== undefined) {
+      if (typeof isActive !== "boolean") {
+        return res.status(400).json({
+          success: false,
+          message: "isActive must be a boolean."
+        });
+      }
+
+      process.isActive = isActive;
+    }
+
+    await process.save();
 
     return res.status(200).json({
       success: true,
-      message: "Process updated successfully",
-      process
+      message: "Process updated successfully.",
+      data: process
     });
 
   } catch (error) {
-    return res.status(400).json({
+    return res.status(500).json({
       success: false,
       message: error.message
     });
   }
 };
 
-// Soft Delete Process
+
+// DELETE PROCESS (SOFT DELETE)
 const deleteProcess = async (req, res) => {
   try {
-    const process = await Process.findByIdAndUpdate(
-      req.params.id,
-      { isActive: false },
-      { new: true }
-    );
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid process ID."
+      });
+    }
+
+    const process = await Process.findById(id);
 
     if (!process) {
       return res.status(404).json({
         success: false,
-        message: "Process not found"
+        message: "Process not found."
       });
     }
 
+    if (!process.isActive) {
+      return res.status(400).json({
+        success: false,
+        message: "Process is already inactive."
+      });
+    }
+
+    process.isActive = false;
+    await process.save();
+
     return res.status(200).json({
       success: true,
-      message: "Process deactivated successfully"
+      message: "Process deactivated successfully."
     });
 
   } catch (error) {
-    return res.status(400).json({
+    return res.status(500).json({
       success: false,
       message: error.message
     });
   }
 };
+
 
 module.exports = {
   createProcess,

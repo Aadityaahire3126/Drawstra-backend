@@ -4,6 +4,31 @@ const Brand = require("../models/Brand");
 const Process = require("../models/Process");
 const mongoose = require("mongoose");
 
+const isValidObjectId = (id) => {
+  return mongoose.Types.ObjectId.isValid(id);
+};
+
+const validateEffectiveDates = (from, to) => {
+  const startDate = new Date(from);
+
+  if (Number.isNaN(startDate.getTime())) {
+    return false;
+  }
+
+  if (to !== null && to !== undefined && to !== "") {
+    const endDate = new Date(to);
+
+    if (
+      Number.isNaN(endDate.getTime()) ||
+      endDate < startDate
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
 // CREATE WORKING RULE
 const createWorkingRule = async (req, res) => {
   try {
@@ -12,7 +37,6 @@ const createWorkingRule = async (req, res) => {
       process,
       operatingDays,
       closedOnPublicHolidays,
-      minimumStaffing,
       effectiveFrom,
       effectiveTo
     } = req.body;
@@ -25,8 +49,8 @@ const createWorkingRule = async (req, res) => {
     }
 
     if (
-      !mongoose.Types.ObjectId.isValid(brand) ||
-      !mongoose.Types.ObjectId.isValid(process)
+      !isValidObjectId(brand) ||
+      !isValidObjectId(process)
     ) {
       return res.status(400).json({
         success: false,
@@ -34,10 +58,50 @@ const createWorkingRule = async (req, res) => {
       });
     }
 
-    const existingBrand = await Brand.findOne({
-      _id: brand,
-      isActive: true
-    });
+    if (
+      !Array.isArray(operatingDays) ||
+      operatingDays.length === 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "At least one operating day is required."
+      });
+    }
+
+    const validDays = [
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday",
+      "Sunday"
+    ];
+
+    if (
+      operatingDays.some(day => !validDays.includes(day)) ||
+      new Set(operatingDays).size !== operatingDays.length
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid or duplicate operating days."
+      });
+    }
+
+    const startDate = effectiveFrom || new Date();
+    const endDate = effectiveTo || null;
+
+    if (!validateEffectiveDates(startDate, endDate)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid effective dates. End date must be after start date."
+      });
+    }
+
+    const [existingBrand, existingProcess] = await Promise.all([
+      Brand.findOne({ _id: brand, isActive: true }),
+      Process.findOne({ _id: process, isActive: true })
+    ]);
 
     if (!existingBrand) {
       return res.status(404).json({
@@ -46,11 +110,6 @@ const createWorkingRule = async (req, res) => {
       });
     }
 
-    const existingProcess = await Process.findOne({
-      _id: process,
-      isActive: true
-    });
-
     if (!existingProcess) {
       return res.status(404).json({
         success: false,
@@ -58,14 +117,9 @@ const createWorkingRule = async (req, res) => {
       });
     }
 
-    if (existingProcess.brand.toString() !== brand) {
-      return res.status(400).json({
-        success: false,
-        message: "Selected process does not belong to this brand."
-      });
-    }
-
+    // Same process can be used with different brands.
     const duplicateRule = await WorkingRule.findOne({
+      brand,
       process,
       isActive: true
     });
@@ -73,7 +127,7 @@ const createWorkingRule = async (req, res) => {
     if (duplicateRule) {
       return res.status(409).json({
         success: false,
-        message: "Working rule already exists for this process."
+        message: "An active working rule already exists for this brand and process."
       });
     }
 
@@ -81,10 +135,10 @@ const createWorkingRule = async (req, res) => {
       brand,
       process,
       operatingDays,
-      closedOnPublicHolidays,
-      minimumStaffing,
-      effectiveFrom,
-      effectiveTo
+      closedOnPublicHolidays:
+        closedOnPublicHolidays ?? true,
+      effectiveFrom: startDate,
+      effectiveTo: endDate
     });
 
     return res.status(201).json({
@@ -99,7 +153,7 @@ const createWorkingRule = async (req, res) => {
     return res.status(error.code === 11000 ? 409 : 500).json({
       success: false,
       message: error.code === 11000
-        ? "Working rule already exists for this process."
+        ? "An active working rule already exists for this brand and process."
         : error.message
     });
   }
@@ -113,10 +167,36 @@ const getWorkingRules = async (req, res) => {
 
     const filter = {};
 
-    if (brand) filter.brand = brand;
-    if (process) filter.process = process;
+    if (brand) {
+      if (!isValidObjectId(brand)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid brand ID."
+        });
+      }
+
+      filter.brand = brand;
+    }
+
+    if (process) {
+      if (!isValidObjectId(process)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid process ID."
+        });
+      }
+
+      filter.process = process;
+    }
 
     if (isActive !== undefined) {
+      if (!["true", "false"].includes(isActive)) {
+        return res.status(400).json({
+          success: false,
+          message: "isActive must be true or false."
+        });
+      }
+
       filter.isActive = isActive === "true";
     }
 
@@ -145,7 +225,7 @@ const getWorkingRuleById = async (req, res) => {
   try {
     const { id } = req.params;
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
+    if (!isValidObjectId(id)) {
       return res.status(400).json({
         success: false,
         message: "Invalid working rule ID."
@@ -182,7 +262,7 @@ const updateWorkingRule = async (req, res) => {
   try {
     const { id } = req.params;
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
+    if (!isValidObjectId(id)) {
       return res.status(400).json({
         success: false,
         message: "Invalid working rule ID."
@@ -203,7 +283,6 @@ const updateWorkingRule = async (req, res) => {
       process,
       operatingDays,
       closedOnPublicHolidays,
-      minimumStaffing,
       effectiveFrom,
       effectiveTo,
       isActive
@@ -212,9 +291,11 @@ const updateWorkingRule = async (req, res) => {
     const newBrand = brand ?? workingRule.brand.toString();
     const newProcess = process ?? workingRule.process.toString();
 
+    const newActiveStatus = isActive ?? workingRule.isActive;
+
     if (
-      !mongoose.Types.ObjectId.isValid(newBrand) ||
-      !mongoose.Types.ObjectId.isValid(newProcess)
+      !isValidObjectId(newBrand) ||
+      !isValidObjectId(newProcess)
     ) {
       return res.status(400).json({
         success: false,
@@ -222,15 +303,19 @@ const updateWorkingRule = async (req, res) => {
       });
     }
 
-    const existingBrand = await Brand.findOne({
-      _id: newBrand,
-      isActive: true
-    });
+    if (
+      typeof newActiveStatus !== "boolean"
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "isActive must be a boolean."
+      });
+    }
 
-    const existingProcess = await Process.findOne({
-      _id: newProcess,
-      isActive: true
-    });
+    const [existingBrand, existingProcess] = await Promise.all([
+      Brand.findOne({ _id: newBrand, isActive: true }),
+      Process.findOne({ _id: newProcess, isActive: true })
+    ]);
 
     if (!existingBrand || !existingProcess) {
       return res.status(404).json({
@@ -239,15 +324,54 @@ const updateWorkingRule = async (req, res) => {
       });
     }
 
-    if (existingProcess.brand.toString() !== newBrand) {
+    if (operatingDays !== undefined) {
+      const validDays = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday"
+      ];
+
+      if (
+        !Array.isArray(operatingDays) ||
+        operatingDays.length === 0 ||
+        operatingDays.some(day => !validDays.includes(day)) ||
+        new Set(operatingDays).size !== operatingDays.length
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Provide valid, unique operating days."
+        });
+      }
+    }
+
+    const newEffectiveFrom =
+      effectiveFrom ?? workingRule.effectiveFrom;
+
+    const newEffectiveTo =
+      effectiveTo !== undefined
+        ? effectiveTo
+        : workingRule.effectiveTo;
+
+    if (
+      !validateEffectiveDates(
+        newEffectiveFrom,
+        newEffectiveTo
+      )
+    ) {
       return res.status(400).json({
         success: false,
-        message: "Selected process does not belong to this brand."
+        message: "Invalid effective dates. End date must be after start date."
       });
     }
 
-    if (process || isActive === true) {
+    // Check duplicate only when the resulting rule is active.
+    if (newActiveStatus) {
       const duplicateRule = await WorkingRule.findOne({
+        brand: newBrand,
         process: newProcess,
         isActive: true,
         _id: { $ne: id }
@@ -256,25 +380,31 @@ const updateWorkingRule = async (req, res) => {
       if (duplicateRule) {
         return res.status(409).json({
           success: false,
-          message: "Another active rule already exists for this process."
+          message: "Another active working rule already exists for this brand and process."
         });
       }
     }
 
-    if (brand !== undefined) workingRule.brand = brand;
-    if (process !== undefined) workingRule.process = process;
-    if (operatingDays !== undefined) workingRule.operatingDays = operatingDays;
+    workingRule.brand = newBrand;
+    workingRule.process = newProcess;
+    workingRule.isActive = newActiveStatus;
+
+    if (operatingDays !== undefined) {
+      workingRule.operatingDays = operatingDays;
+    }
+
     if (closedOnPublicHolidays !== undefined) {
-      workingRule.closedOnPublicHolidays = closedOnPublicHolidays;
+      workingRule.closedOnPublicHolidays =
+        closedOnPublicHolidays;
     }
-    if (minimumStaffing !== undefined) {
-      workingRule.minimumStaffing = minimumStaffing;
-    }
-    if (effectiveFrom !== undefined) workingRule.effectiveFrom = effectiveFrom;
-    if (effectiveTo !== undefined) workingRule.effectiveTo = effectiveTo;
-    if (isActive !== undefined) workingRule.isActive = isActive;
+
+    workingRule.effectiveFrom = newEffectiveFrom;
+    workingRule.effectiveTo = newEffectiveTo;
 
     await workingRule.save();
+
+    await workingRule.populate("brand", "brandId name");
+    await workingRule.populate("process", "processId name");
 
     return res.status(200).json({
       success: true,
@@ -283,10 +413,12 @@ const updateWorkingRule = async (req, res) => {
     });
 
   } catch (error) {
+    console.error("Update Working Rule Error:", error);
+
     return res.status(error.code === 11000 ? 409 : 500).json({
       success: false,
       message: error.code === 11000
-        ? "Working rule already exists for this process."
+        ? "Another active working rule already exists for this brand and process."
         : error.message
     });
   }
@@ -298,7 +430,7 @@ const deleteWorkingRule = async (req, res) => {
   try {
     const { id } = req.params;
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
+    if (!isValidObjectId(id)) {
       return res.status(400).json({
         success: false,
         message: "Invalid working rule ID."
@@ -311,6 +443,13 @@ const deleteWorkingRule = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Working rule not found."
+      });
+    }
+
+    if (!workingRule.isActive) {
+      return res.status(400).json({
+        success: false,
+        message: "Working rule is already inactive."
       });
     }
 

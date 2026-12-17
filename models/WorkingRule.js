@@ -33,9 +33,11 @@ const workingRuleSchema = new mongoose.Schema(
       required: true,
       validate: {
         validator: function (days) {
-          return days.length > 0;
+          return Array.isArray(days) &&
+            days.length > 0 &&
+            new Set(days).size === days.length;
         },
-        message: "At least one operating day is required."
+        message: "At least one unique operating day is required."
       }
     },
 
@@ -44,33 +46,10 @@ const workingRuleSchema = new mongoose.Schema(
       default: true
     },
 
-    minimumStaffing: [
-      {
-        day: {
-          type: String,
-          enum: [
-            "Monday",
-            "Tuesday",
-            "Wednesday",
-            "Thursday",
-            "Friday",
-            "Saturday",
-            "Sunday"
-          ],
-          required: true
-        },
-
-        minEmployees: {
-          type: Number,
-          required: true,
-          min: 1
-        }
-      }
-    ],
-
     effectiveFrom: {
       type: Date,
-      default: Date.now
+      default: Date.now,
+      required: true
     },
 
     effectiveTo: {
@@ -86,9 +65,9 @@ const workingRuleSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// One active working rule per process
+// One active working rule per Brand + Process
 workingRuleSchema.index(
-  { process: 1 },
+  { brand: 1, process: 1 },
   {
     unique: true,
     partialFilterExpression: { isActive: true }

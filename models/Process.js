@@ -19,13 +19,8 @@ const processSchema = new mongoose.Schema(
 
     description: {
       type: String,
-      trim: true
-    },
-
-    brand: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Brand",
-      required: true
+      trim: true,
+      default: ""
     },
 
     isActive: {

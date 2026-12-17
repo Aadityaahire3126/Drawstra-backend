@@ -10,6 +10,11 @@ const brandRoutes = require("./routes/brandRoutes");
 const assignmentRoutes = require("./routes/assignmentRoutes");
 const workingRuleRoutes = require("./routes/workingRuleRoutes");
 const leaveRoutes = require("./routes/leaveRoutes");
+const holidayRoutes = require("./routes/holidayRoutes");
+const rosterRoutes = require("./routes/rosterRoutes");
+const dashboardRoutes = require("./routes/dashboardRoutes");
+const processRoutes = require("./routes/processRoutes");
+
 
 const app = express();
 
@@ -25,6 +30,10 @@ app.use("/api/brands", brandRoutes);
 app.use("/api/assignments", assignmentRoutes);
 app.use("/api/working-rules", workingRuleRoutes);
 app.use("/api/leaves", leaveRoutes);
+app.use("/api/holidays", holidayRoutes);
+app.use("/api/rosters", rosterRoutes);
+app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/processes", processRoutes);
 
 
 // Test route
